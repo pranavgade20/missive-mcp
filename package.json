@@ -1,0 +1,25 @@
+{
+  "name": "missive-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local stdio MCP server for the Missive REST API.",
+  "type": "module",
+  "bin": { "missive-mcp": "dist/src/index.js" },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit -p tsconfig.test.json",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "start": "node dist/src/index.js",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  },
+  "engines": { "node": ">=20" }
+}
