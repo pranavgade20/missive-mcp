@@ -27,7 +27,7 @@ export class MissiveClient {
     return message.split(this.token).join("[REDACTED]").replace(/missive_pat-[A-Za-z0-9_-]+/g, "[REDACTED]");
   }
 
-  request(method: "GET" | "POST" | "DELETE", path: string, query: Query = {}, body?: unknown): Promise<unknown> {
+  request(method: "GET" | "POST" | "PATCH" | "DELETE", path: string, query: Query = {}, body?: unknown): Promise<unknown> {
     // The bearer token must only ever be sent to the public Missive API.
     if (!/^\/[a-z_]+(?:\/[A-Za-z0-9_,+-]+)*$/.test(path)) {
       return Promise.reject(new Error("Invalid Missive API resource path."));

@@ -10,7 +10,7 @@ test("defaults to read-only and reads credentials from a private file", async ()
   const file = join(dir, "token");
   try {
     await writeFile(file, "test-token\n", { mode: 0o600 });
-    assert.deepEqual(await loadConfig({ MISSIVE_TOKEN_FILE: file }), { token: "test-token", enableDrafts: false, enableSend: false });
+    assert.deepEqual(await loadConfig({ MISSIVE_TOKEN_FILE: file }), { token: "test-token", enableDrafts: false, enableSend: false, enableLabels: false });
     if (process.platform !== "win32") {
       await chmod(file, 0o644);
       await assert.rejects(loadConfig({ MISSIVE_TOKEN_FILE: file }), /chmod 600/);
@@ -19,6 +19,8 @@ test("defaults to read-only and reads credentials from a private file", async ()
     assert.equal(config.token, "env-token");
     assert.equal(config.enableDrafts, true);
     assert.equal(config.enableSend, false);
+    assert.equal(config.enableLabels, false);
+    assert.equal((await loadConfig({ MISSIVE_API_TOKEN: "t", MISSIVE_ENABLE_LABELS: "true" })).enableLabels, true);
   } finally { await rm(dir, { recursive: true }); }
 });
 
