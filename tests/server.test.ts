@@ -18,7 +18,7 @@ async function connect(flags = {}, fetcher: typeof fetch = async () => new Respo
 }
 
 test("tool permissions are reflected in discovery and annotations", async () => {
-  for (const flags of [{}, { enableDrafts: true }, { enableSend: true }]) {
+  for (const flags of [{}, { enableDrafts: true }, { enableSend: true }, { enableLabels: true }]) {
     const client = await connect(flags);
     try {
       const { tools } = await client.listTools();
@@ -26,8 +26,9 @@ test("tool permissions are reflected in discovery and annotations", async () => 
       assert.ok(names.includes("get_messages"));
       assert.equal(names.includes("create_draft"), "enableDrafts" in flags);
       assert.equal(names.includes("send_email"), "enableSend" in flags);
+      assert.equal(names.includes("add_conversation_labels"), "enableLabels" in flags);
       for (const tool of tools) {
-        const mutation = ["create_draft", "delete_draft", "send_email"].includes(tool.name);
+        const mutation = ["create_draft", "delete_draft", "send_email", "add_conversation_labels"].includes(tool.name);
         assert.equal(tool.annotations?.readOnlyHint, !mutation);
         assert.equal(tool.inputSchema.additionalProperties, false);
       }
@@ -83,5 +84,50 @@ test("fetches complete messages in a batch and encodes RFC message ID lookups", 
     assert.equal(urls[1].searchParams.get("email_message_id"), "<test+id@example.com>");
     assert.equal((await client.callTool({ name: "get_messages", arguments: { message_ids: ["../../other"] } })).isError, true);
     assert.equal(urls.length, 2);
+  } finally { await client.close(); }
+});
+
+test("adding labels sends silent bulk PATCHes of 50 that only add labels", async () => {
+  const calls: { url: URL; init: RequestInit }[] = [];
+  let fail = false;
+  const client = await connect({ enableLabels: true }, async (input, init) => {
+    calls.push({ url: new URL(String(input)), init: init! });
+    return fail ? new Response('{"error":"nope"}', { status: 400 }) : new Response('{"conversations":[]}');
+  });
+  const other = "22222222-2222-4222-8222-222222222222";
+  const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  try {
+    for (const bad of [
+      { items: [{ conversation_id: id, label_ids: [id] }] },
+      { items: [], organization: id },
+      { items: [{ conversation_id: id, label_ids: [id] }, { conversation_id: id, label_ids: [other] }], organization: id },
+      { items: [{ conversation_id: id, label_ids: [id], remove_shared_labels: [id] }], organization: id },
+      { items: [{ conversation_id: id, label_ids: [id] }], organization: id, close: true },
+      { items: [{ conversation_id: "../drafts", label_ids: [id] }], organization: id },
+      { items: Array.from({ length: 501 }, (_, n) => ({ conversation_id: uuid(n), label_ids: [id] })), organization: id },
+    ]) assert.equal((await client.callTool({ name: "add_conversation_labels", arguments: bad })).isError, true);
+    assert.equal(calls.length, 0);
+
+    const result = await client.callTool({ name: "add_conversation_labels", arguments: {
+      items: [{ conversation_id: id, label_ids: [other] }, { conversation_id: other, label_ids: [id, other] }], organization: id } });
+    assert.ok(!result.isError);
+    assert.equal(calls[0].init.method, "PATCH");
+    assert.equal(calls[0].url.pathname, `/v1/conversations/${id},${other}`);
+    assert.deepEqual(JSON.parse(String(calls[0].init.body)), { conversations: [
+      { id, add_shared_labels: [other], organization: id },
+      { id: other, add_shared_labels: [id, other], organization: id },
+    ] });
+
+    calls.length = 0;
+    const items = Array.from({ length: 120 }, (_, n) => ({ conversation_id: uuid(n), label_ids: [id] }));
+    const big = await client.callTool({ name: "add_conversation_labels", arguments: { items, organization: id } });
+    assert.deepEqual(calls.map((call) => call.url.pathname.split(",").length), [50, 50, 20]);
+    assert.deepEqual(JSON.parse((big.content as { text: string }[])[0].text), { labelled: 120, failed: [] });
+
+    calls.length = 0; fail = true;
+    const failed = JSON.parse(((await client.callTool({ name: "add_conversation_labels", arguments: { items: items.slice(0, 60), organization: id } })).content as { text: string }[])[0].text);
+    assert.equal(calls.length, 2);
+    assert.equal(failed.labelled, 0);
+    assert.deepEqual(failed.failed.map((f: { conversation_ids: string[] }) => f.conversation_ids.length), [50, 10]);
   } finally { await client.close(); }
 });

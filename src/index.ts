@@ -12,7 +12,7 @@ async function main() {
 
   if (!network) {
     await createServer(client, config).connect(new StdioServerTransport());
-    console.error(`[missive-mcp] REST API ready; drafts=${config.enableDrafts}, send=${config.enableSend}`);
+    console.error(`[missive-mcp] REST API ready; drafts=${config.enableDrafts}, send=${config.enableSend}, labels=${config.enableLabels}`);
     return;
   }
 
@@ -22,7 +22,7 @@ async function main() {
     server.listen(network.port, network.host, () => { server.off("error", reject); resolve(); });
   });
   const hostname = network.host.includes(":") ? `[${network.host}]` : network.host;
-  console.error(`[missive-mcp] listening on http://${hostname}:${network.port}/mcp; drafts=${config.enableDrafts}, send=${config.enableSend}`);
+  console.error(`[missive-mcp] listening on http://${hostname}:${network.port}/mcp; drafts=${config.enableDrafts}, send=${config.enableSend}, labels=${config.enableLabels}`);
   const shutdown = () => {
     const deadline = setTimeout(() => { server.closeAllConnections(); }, 10_000);
     deadline.unref();
