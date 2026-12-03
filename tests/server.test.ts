@@ -87,29 +87,47 @@ test("fetches complete messages in a batch and encodes RFC message ID lookups", 
   } finally { await client.close(); }
 });
 
-test("adding labels sends one silent PATCH that only adds labels", async () => {
+test("adding labels sends silent bulk PATCHes of 50 that only add labels", async () => {
   const calls: { url: URL; init: RequestInit }[] = [];
+  let fail = false;
   const client = await connect({ enableLabels: true }, async (input, init) => {
-    calls.push({ url: new URL(String(input)), init: init! }); return new Response('{"conversations":[]}');
+    calls.push({ url: new URL(String(input)), init: init! });
+    return fail ? new Response('{"error":"nope"}', { status: 400 }) : new Response('{"conversations":[]}');
   });
   const other = "22222222-2222-4222-8222-222222222222";
+  const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
   try {
     for (const bad of [
-      { conversation_ids: [id], label_ids: [id] },
-      { conversation_ids: [], label_ids: [id], organization: id },
-      { conversation_ids: [id], label_ids: [id], organization: id, remove_shared_labels: [id] },
-      { conversation_ids: [id], label_ids: [id], organization: id, close: true },
-      { conversation_ids: ["../drafts"], label_ids: [id], organization: id },
+      { items: [{ conversation_id: id, label_ids: [id] }] },
+      { items: [], organization: id },
+      { items: [{ conversation_id: id, label_ids: [id] }, { conversation_id: id, label_ids: [other] }], organization: id },
+      { items: [{ conversation_id: id, label_ids: [id], remove_shared_labels: [id] }], organization: id },
+      { items: [{ conversation_id: id, label_ids: [id] }], organization: id, close: true },
+      { items: [{ conversation_id: "../drafts", label_ids: [id] }], organization: id },
+      { items: Array.from({ length: 501 }, (_, n) => ({ conversation_id: uuid(n), label_ids: [id] })), organization: id },
     ]) assert.equal((await client.callTool({ name: "add_conversation_labels", arguments: bad })).isError, true);
     assert.equal(calls.length, 0);
-    const result = await client.callTool({ name: "add_conversation_labels", arguments: { conversation_ids: [id, other], label_ids: [other], organization: id } });
+
+    const result = await client.callTool({ name: "add_conversation_labels", arguments: {
+      items: [{ conversation_id: id, label_ids: [other] }, { conversation_id: other, label_ids: [id, other] }], organization: id } });
     assert.ok(!result.isError);
-    assert.equal(calls.length, 1);
     assert.equal(calls[0].init.method, "PATCH");
     assert.equal(calls[0].url.pathname, `/v1/conversations/${id},${other}`);
     assert.deepEqual(JSON.parse(String(calls[0].init.body)), { conversations: [
       { id, add_shared_labels: [other], organization: id },
-      { id: other, add_shared_labels: [other], organization: id },
+      { id: other, add_shared_labels: [id, other], organization: id },
     ] });
+
+    calls.length = 0;
+    const items = Array.from({ length: 120 }, (_, n) => ({ conversation_id: uuid(n), label_ids: [id] }));
+    const big = await client.callTool({ name: "add_conversation_labels", arguments: { items, organization: id } });
+    assert.deepEqual(calls.map((call) => call.url.pathname.split(",").length), [50, 50, 20]);
+    assert.deepEqual(JSON.parse((big.content as { text: string }[])[0].text), { labelled: 120, failed: [] });
+
+    calls.length = 0; fail = true;
+    const failed = JSON.parse(((await client.callTool({ name: "add_conversation_labels", arguments: { items: items.slice(0, 60), organization: id } })).content as { text: string }[])[0].text);
+    assert.equal(calls.length, 2);
+    assert.equal(failed.labelled, 0);
+    assert.deepEqual(failed.failed.map((f: { conversation_ids: string[] }) => f.conversation_ids.length), [50, 10]);
   } finally { await client.close(); }
 });
