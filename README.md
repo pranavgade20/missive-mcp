@@ -29,6 +29,8 @@ MISSIVE_TOKEN_FILE = "/home/codex/.codex/missive-mcp/token"
 MISSIVE_ENABLE_DRAFTS = "true"
 MISSIVE_ENABLE_LABELS = "false"
 MISSIVE_ENABLE_SEND = "false"
+# MISSIVE_DRAFT_ORGANIZATION = "<organization id>"
+# MISSIVE_DRAFT_TEAM = "<team id>"
 ```
 
 Adjust the paths for another machine. Reconnect the MCP server or start a new Codex session after changing configuration. No web server or OAuth login is required. Other MCP clients can use the same `command`, `args`, and `env` values in their stdio server configuration.
@@ -64,6 +66,7 @@ The server defaults to read-only. Draft creation always sends `send: false`; its
 - Live API testing established that conversation `limit` must be at least 2. Conversation pages allow up to 50; message/draft/comment/post pages up to 10.
 - Message list entries contain previews. Call `get_messages` for the complete body and attachment URLs; attachments are not downloaded automatically.
 - The documented REST API has no full-text conversation search. Search email using `gsuite-mcp`, fetch the result's RFC `Message-ID` header, then call `find_messages_by_email_message_id`. Gmail's internal message/thread IDs are different from RFC Message-IDs and Missive IDs.
+- Drafts made through the API belong to the PAT owner, and without an organization they land in that person's private mailbox where nobody else can see them. Set `MISSIVE_DRAFT_ORGANIZATION` (and optionally `MISSIVE_DRAFT_TEAM`, both Missive IDs from `list_organizations` / `list_teams`) to link every new draft's conversation to that organization and put it in the team's inbox (`add_to_team_inbox`). A call can pass its own `organization`/`team`; a different organization drops the default team. `team` is ignored by Missive when the conversation already has one. `add_users`, `add_assignees` and `add_shared_labels` are passed through; the first two need an organization. Teammates still won't see these drafts in their own Drafts folder (it lists only drafts they wrote).
 - `create_draft` requires explicit sender and recipients. For replies, read the thread and provide its Missive conversation ID. Quoting the previous message and adding a default signature are optional, off by default.
 - The documented REST API has draft creation/deletion but no existing-draft edit endpoint. Review/edit/send drafts in Missive. This wrapper covers the tools above, not the entire REST API or all features of Missive's hosted MCP.
 - Requests are serialized and spaced at least one second apart per server process. GETs retry one short `429` response using `Retry-After`; longer waits surface as errors. Writes are never retried automatically. Other clients sharing the token may still consume its rate limit. If a write times out, inspect Missive before repeating it.

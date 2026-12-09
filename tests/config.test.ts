@@ -21,6 +21,13 @@ test("defaults to read-only and reads credentials from a private file", async ()
     assert.equal(config.enableSend, false);
     assert.equal(config.enableLabels, false);
     assert.equal((await loadConfig({ MISSIVE_API_TOKEN: "t", MISSIVE_ENABLE_LABELS: "true" })).enableLabels, true);
+    const org = "11111111-1111-4111-8111-111111111111";
+    const team = "22222222-2222-4222-8222-222222222222";
+    const drafts = await loadConfig({ MISSIVE_API_TOKEN: "t", MISSIVE_DRAFT_ORGANIZATION: ` ${org} `, MISSIVE_DRAFT_TEAM: team });
+    assert.equal(drafts.draftOrganization, org);
+    assert.equal(drafts.draftTeam, team);
+    await assert.rejects(loadConfig({ MISSIVE_API_TOKEN: "t", MISSIVE_DRAFT_TEAM: team }), /requires MISSIVE_DRAFT_ORGANIZATION/);
+    await assert.rejects(loadConfig({ MISSIVE_API_TOKEN: "t", MISSIVE_DRAFT_ORGANIZATION: "AISB" }), /must be a Missive ID/);
   } finally { await rm(dir, { recursive: true }); }
 });
 

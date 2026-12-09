@@ -131,3 +131,48 @@ test("adding labels sends silent bulk PATCHes of 50 that only add labels", async
     assert.deepEqual(failed.failed.map((f: { conversation_ids: string[] }) => f.conversation_ids.length), [50, 10]);
   } finally { await client.close(); }
 });
+
+test("drafts default to the configured organization and team inbox", async () => {
+  const org = "11111111-1111-4111-8111-111111111111";
+  const team = "22222222-2222-4222-8222-222222222222";
+  const other = "33333333-3333-4333-8333-333333333333";
+  const calls: RequestInit[] = [];
+  const client = await connect({ enableDrafts: true, draftOrganization: org, draftTeam: team }, async (_, init) => {
+    calls.push(init!); return new Response('{"drafts":{"id":"test"}}');
+  });
+  try {
+    assert.ok(!(await client.callTool({ name: "create_draft", arguments: email })).isError);
+    let body = JSON.parse(String(calls[0].body)).drafts;
+    assert.equal(body.organization, org);
+    assert.equal(body.team, team);
+    assert.equal(body.add_to_team_inbox, true);
+    assert.equal(body.send, false);
+
+    assert.ok(!(await client.callTool({ name: "create_draft", arguments: { ...email, team: other, add_assignees: [other] } })).isError);
+    body = JSON.parse(String(calls[1].body)).drafts;
+    assert.equal(body.team, other);
+    assert.deepEqual(body.add_assignees, [other]);
+
+    assert.ok(!(await client.callTool({ name: "create_draft", arguments: { ...email, organization: other } })).isError);
+    body = JSON.parse(String(calls[2].body)).drafts;
+    assert.equal(body.organization, other);
+    assert.equal(body.team, undefined);
+    assert.equal(body.add_to_team_inbox, undefined);
+  } finally { await client.close(); }
+});
+
+test("drafts without a configured organization stay as before and reject team options", async () => {
+  const calls: RequestInit[] = [];
+  const client = await connect({ enableDrafts: true }, async (_, init) => {
+    calls.push(init!); return new Response('{"drafts":{"id":"test"}}');
+  });
+  try {
+    assert.ok(!(await client.callTool({ name: "create_draft", arguments: email })).isError);
+    const body = JSON.parse(String(calls[0].body)).drafts;
+    assert.equal(body.organization, undefined);
+    assert.equal(body.team, undefined);
+    const result = await client.callTool({ name: "create_draft", arguments: { ...email, team: id } });
+    assert.equal(result.isError, true);
+    assert.equal(calls.length, 1);
+  } finally { await client.close(); }
+});
