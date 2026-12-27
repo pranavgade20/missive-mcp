@@ -1,6 +1,7 @@
 {
   "name": "missive-mcp",
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "description": "Local stdio MCP server for the Missive REST API.",
   "type": "module",
