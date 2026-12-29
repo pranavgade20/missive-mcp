@@ -10,7 +10,7 @@ const LABEL_PAGE = 200;
 const LABEL_CREATE_MAX = 100;
 const labelPath = z.string().max(500).refine((path) => path.split("/").every((part) => part !== "" && part === part.trim()),
   "Use Parent/Child paths without empty parts or spaces around the slashes.");
-type SharedLabel = { id: string; name_with_parent_names: string };
+type SharedLabel = { id: string; name: string; name_with_parent_names: string };
 const timestamp = z.number().nonnegative().finite();
 const offsetPage = { limit: z.number().int().min(2).max(200).default(50), offset: z.number().int().nonnegative().default(0) };
 const entryPage = {
@@ -137,7 +137,7 @@ export function createServer(api: MissiveClient, flags: { enableDrafts?: boolean
     }, true);
   }
   if (flags.enableLabelCreation) {
-    add("create_shared_labels", "Create missing shared labels, including nested ones, from full paths such as 'City Jan 2027/Stage 1/Rejections'. Only when the user asked for these labels. Existing paths are left untouched and returned with their IDs, so repeating a call is safe. Every parent must already exist or be listed too. Never renames, edits or deletes labels. Failed labels are not retried and labels under a failed parent are skipped. Get the organization ID from list_organizations.", {
+    add("create_shared_labels", "Create missing shared labels from full paths such as 'City Jan 2027/Stage 1/Rejections'. The path is only notation: each level becomes a real nested sub-label with its own short name ('Rejections' under 'Stage 1' under 'City Jan 2027'), never one label with slashes in its name. Only when the user asked for these labels. Existing paths are left untouched and returned with their IDs, so repeating a call is safe. Every parent must already exist or be listed too. Never renames, edits or deletes labels. Failed labels are not retried and labels under a failed parent are skipped. Get the organization ID from list_organizations.", {
       organization: id.describe("Organization that will own the labels."),
       labels: z.array(z.object({
         path: labelPath.describe("Full path from the top-level label, with '/' between levels, as in name_with_parent_names."),
@@ -150,7 +150,8 @@ export function createServer(api: MissiveClient, flags: { enableDrafts?: boolean
       for (let offset = 0; ; offset += LABEL_PAGE) {
         const page = await api.request("GET", "/shared_labels", { organization, limit: LABEL_PAGE, offset }) as { shared_labels?: SharedLabel[] };
         if (!Array.isArray(page.shared_labels)) throw new Error("Could not read the existing shared labels; nothing was created.");
-        for (const label of page.shared_labels) ids.set(label.name_with_parent_names, label.id);
+        // A flat label literally named "A/B" has the same path as B nested under A; only real nesting counts.
+        for (const label of page.shared_labels) if (!label.name.includes("/")) ids.set(label.name_with_parent_names, label.id);
         if (page.shared_labels.length < LABEL_PAGE) break;
       }
       const parentOf = (path: string) => path.split("/").slice(0, -1).join("/");

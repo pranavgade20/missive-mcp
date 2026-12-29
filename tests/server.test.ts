@@ -139,6 +139,8 @@ test("creating shared labels builds missing levels, keeps existing ones and only
   // 200 unrelated labels first, so the existing "City" is only found on the second page.
   const store: Label[] = Array.from({ length: 200 }, (_, n) => ({ id: uuid(n), name: `Other ${n}`, name_with_parent_names: `Other ${n}` }));
   store.push({ id, name: "City", name_with_parent_names: "City" });
+  // A flat label with a slash in its name must not pass for the nested City > B.
+  store.push({ id: uuid(999), name: "City/B", name_with_parent_names: "City/B" });
   const posts: { path: string; method: string; labels: Record<string, unknown>[] }[] = [];
   let failPosts = false;
   const client = await connect({ enableLabelCreation: true }, async (input, init) => {
@@ -190,6 +192,7 @@ test("creating shared labels builds missing levels, keeps existing ones and only
     assert.deepEqual(posts[1].labels, [{ name: "X", organization: id, parent: a, color: "#EF4444", share_with_organization: true }]);
     assert.deepEqual(first.existing, [{ path: "City", id }]);
     assert.deepEqual(first.failed, []);
+    assert.ok(posts.flatMap((post) => post.labels).every((label) => !String(label.name).includes("/")));
 
     posts.length = 0;
     const again = (await call(args)).json();
