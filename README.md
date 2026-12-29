@@ -28,6 +28,7 @@ tool_timeout_sec = 60
 MISSIVE_TOKEN_FILE = "/home/codex/.codex/missive-mcp/token"
 MISSIVE_ENABLE_DRAFTS = "true"
 MISSIVE_ENABLE_LABELS = "false"
+MISSIVE_ENABLE_LABEL_CREATION = "false"
 MISSIVE_ENABLE_SEND = "false"
 ```
 
@@ -53,6 +54,7 @@ The `missive-mcp` service in `../browser-sandbox/docker-compose.yml` runs the `D
 | `list_tasks`, `get_task` | Read tasks |
 | `create_draft`, `delete_draft` | Available only with `MISSIVE_ENABLE_DRAFTS=true` |
 | `add_conversation_labels` | Available only with `MISSIVE_ENABLE_LABELS=true`; adds shared labels (per conversation) to up to 500 conversations per call, silently, as bulk `PATCH /conversations` requests of 50; never removes them |
+| `create_shared_labels` | Available only with `MISSIVE_ENABLE_LABEL_CREATION=true`; creates missing shared labels from full paths (`Parent/Child`), one `POST /shared_labels` per nesting level; existing labels are returned unchanged; never edits or deletes labels |
 | `send_email` | Available only with `MISSIVE_ENABLE_SEND=true`; creates and sends a new email/reply |
 
 The server defaults to read-only. Draft creation always sends `send: false`; its strict schema rejects `send`, `send_at`, and other unrecognized fields. Sending is a separate opt-in capability and still requires user authorization for each intended send. The installed configuration enables drafts and disables sending.
