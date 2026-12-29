@@ -23,10 +23,24 @@ export async function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     }
   }
   if (!token || /\s/.test(token)) throw new Error("Missive PAT must be a single non-empty token.");
+  const draftOrganization = optionalId(env.MISSIVE_DRAFT_ORGANIZATION, "MISSIVE_DRAFT_ORGANIZATION");
+  const draftTeam = optionalId(env.MISSIVE_DRAFT_TEAM, "MISSIVE_DRAFT_TEAM");
+  if (draftTeam && !draftOrganization) throw new Error("MISSIVE_DRAFT_TEAM requires MISSIVE_DRAFT_ORGANIZATION.");
   return {
     token,
     enableDrafts: env.MISSIVE_ENABLE_DRAFTS === "true",
     enableSend: env.MISSIVE_ENABLE_SEND === "true",
     enableLabels: env.MISSIVE_ENABLE_LABELS === "true",
+    ...(draftOrganization && { draftOrganization }),
+    ...(draftTeam && { draftTeam }),
   };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function optionalId(value: string | undefined, name: string) {
+  const trimmed = value?.trim();
+  if (!trimmed) return undefined;
+  if (!UUID.test(trimmed)) throw new Error(`${name} must be a Missive ID (UUID).`);
+  return trimmed;
 }
