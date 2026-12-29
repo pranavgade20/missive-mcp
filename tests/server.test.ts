@@ -18,7 +18,7 @@ async function connect(flags = {}, fetcher: typeof fetch = async () => new Respo
 }
 
 test("tool permissions are reflected in discovery and annotations", async () => {
-  for (const flags of [{}, { enableDrafts: true }, { enableSend: true }, { enableLabels: true }]) {
+  for (const flags of [{}, { enableDrafts: true }, { enableSend: true }, { enableLabels: true }, { enableLabelCreation: true }]) {
     const client = await connect(flags);
     try {
       const { tools } = await client.listTools();
@@ -27,8 +27,9 @@ test("tool permissions are reflected in discovery and annotations", async () => 
       assert.equal(names.includes("create_draft"), "enableDrafts" in flags);
       assert.equal(names.includes("send_email"), "enableSend" in flags);
       assert.equal(names.includes("add_conversation_labels"), "enableLabels" in flags);
+      assert.equal(names.includes("create_shared_labels"), "enableLabelCreation" in flags);
       for (const tool of tools) {
-        const mutation = ["create_draft", "delete_draft", "send_email", "add_conversation_labels"].includes(tool.name);
+        const mutation = ["create_draft", "delete_draft", "send_email", "add_conversation_labels", "create_shared_labels"].includes(tool.name);
         assert.equal(tool.annotations?.readOnlyHint, !mutation);
         assert.equal(tool.inputSchema.additionalProperties, false);
       }
@@ -129,5 +130,77 @@ test("adding labels sends silent bulk PATCHes of 50 that only add labels", async
     assert.equal(calls.length, 2);
     assert.equal(failed.labelled, 0);
     assert.deepEqual(failed.failed.map((f: { conversation_ids: string[] }) => f.conversation_ids.length), [50, 10]);
+  } finally { await client.close(); }
+});
+
+test("creating shared labels builds missing levels, keeps existing ones and only creates", async () => {
+  type Label = { id: string; name: string; name_with_parent_names: string; parent?: string };
+  const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  // 200 unrelated labels first, so the existing "City" is only found on the second page.
+  const store: Label[] = Array.from({ length: 200 }, (_, n) => ({ id: uuid(n), name: `Other ${n}`, name_with_parent_names: `Other ${n}` }));
+  store.push({ id, name: "City", name_with_parent_names: "City" });
+  const posts: { path: string; method: string; labels: Record<string, unknown>[] }[] = [];
+  let failPosts = false;
+  const client = await connect({ enableLabelCreation: true }, async (input, init) => {
+    const url = new URL(String(input));
+    if (init!.method === "GET") {
+      const offset = Number(url.searchParams.get("offset"));
+      return Response.json({ shared_labels: store.slice(offset, offset + Number(url.searchParams.get("limit"))) });
+    }
+    const labels = JSON.parse(String(init!.body)).shared_labels;
+    posts.push({ path: url.pathname, method: init!.method!, labels });
+    if (failPosts) return new Response('{"error":"nope"}', { status: 400 });
+    const made = labels.map((label: Label) => {
+      const parent = store.find((other) => other.id === label.parent);
+      return { ...label, id: uuid(1000 + store.length + labels.indexOf(label)), name_with_parent_names: parent ? `${parent.name_with_parent_names}/${label.name}` : label.name };
+    });
+    store.push(...made);
+    return Response.json({ shared_labels: made }, { status: 201 });
+  });
+  const call = async (args: Record<string, unknown>) => {
+    const result = await client.callTool({ name: "create_shared_labels", arguments: args });
+    const text = (result.content as { text: string }[])[0].text;
+    return { isError: Boolean(result.isError), text, json: () => JSON.parse(text) };
+  };
+  try {
+    for (const bad of [
+      { labels: [{ path: "City" }] },
+      { labels: [], organization: id },
+      { labels: [{ path: "City/" }], organization: id },
+      { labels: [{ path: "City / A" }], organization: id },
+      { labels: [{ path: "City/A" }, { path: "City/A" }], organization: id },
+      { labels: [{ path: "City/A", id }], organization: id },
+      { labels: [{ path: "City/A", color: "red" }], organization: id },
+      { labels: [{ path: "City/A" }], organization: id, visibility: "delegates" },
+    ]) assert.equal((await call(bad)).isError, true);
+    const orphan = await call({ labels: [{ path: "City/A" }, { path: "Ctiy/A" }], organization: id });
+    assert.equal(orphan.isError, true);
+    assert.match(orphan.text, /Nothing was created.*Ctiy/);
+    assert.equal(posts.length, 0);
+
+    // Children listed before their parents still work.
+    const args = { organization: id, share_with_organization: true, labels: [{ path: "City/A/X", color: "#EF4444" }, { path: "City/A" }, { path: "City/B" }, { path: "City" }] };
+    const first = (await call(args)).json();
+    assert.deepEqual(posts.map((post) => [post.method, post.path]), [["POST", "/v1/shared_labels"], ["POST", "/v1/shared_labels"]]);
+    assert.deepEqual(posts[0].labels, [
+      { name: "A", organization: id, parent: id, share_with_organization: true },
+      { name: "B", organization: id, parent: id, share_with_organization: true },
+    ]);
+    const a = first.created.find((label: { path: string }) => label.path === "City/A").id;
+    assert.deepEqual(posts[1].labels, [{ name: "X", organization: id, parent: a, color: "#EF4444", share_with_organization: true }]);
+    assert.deepEqual(first.existing, [{ path: "City", id }]);
+    assert.deepEqual(first.failed, []);
+
+    posts.length = 0;
+    const again = (await call(args)).json();
+    assert.equal(posts.length, 0);
+    assert.equal(again.created.length, 0);
+    assert.equal(again.existing.length, 4);
+
+    failPosts = true;
+    const failed = (await call({ organization: id, labels: [{ path: "New" }, { path: "New/A" }] })).json();
+    assert.equal(posts.length, 1);
+    assert.deepEqual(failed.created, []);
+    assert.deepEqual(failed.failed.map((entry: { paths: string[] }) => entry.paths), [["New"], ["New/A"]]);
   } finally { await client.close(); }
 });

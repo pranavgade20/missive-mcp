@@ -28,5 +28,6 @@ export async function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     enableDrafts: env.MISSIVE_ENABLE_DRAFTS === "true",
     enableSend: env.MISSIVE_ENABLE_SEND === "true",
     enableLabels: env.MISSIVE_ENABLE_LABELS === "true",
+    enableLabelCreation: env.MISSIVE_ENABLE_LABEL_CREATION === "true",
   };
 }
